@@ -6,6 +6,7 @@ import os
 import subprocess
 import threading
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 
@@ -116,6 +117,17 @@ class Trip(unittest.TestCase):
             self.assertEqual(self.kindle.post(at), 200)
             self.assertEqual(decision(process)["behavior"], behavior)
             self.assertEqual(self.kindle.post(at, sha), 409)  # replayed
+
+    def test_runs_without_a_terminal_are_left_alone(self):
+        fire("UserPromptSubmit", prompt="hi")
+        self.kindle.look()  # someone is watching
+        with unittest.mock.patch.dict(os.environ, CLAUDE_CODE_ENTRYPOINT="sdk-cli"):
+            process = start_approve("Bash", {"command": "ls"})
+            self.assertEqual(process.wait(timeout=5), 0)
+        self.assertEqual(process.stdout.read(), "")
+        process.stdout.close()
+        self.assertEqual(sessions.load_requests(), [])
+        self.assertEqual(sessions.query("SELECT state FROM sessions WHERE id='s1'")[0]["state"], "working")
 
     def test_answering_in_the_terminal_wins(self):
         process = start_approve("Bash", {"command": "ls"})

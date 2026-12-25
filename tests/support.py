@@ -41,6 +41,7 @@ SETTINGS = {"token": "t" * 48, "key": "k" * 64, "lang": "en",
             "accounts": [{"dir": PERSONAL, "name": "personal"}, {"dir": WORK, "name": "work"}]}
 os.environ.update(KDASH_DB=os.path.join(TMP, "data", "state.db"), KDASH_REX=rex)
 os.environ.pop("CLAUDE_PROJECT_DIR", None)
+os.environ.pop("CLAUDE_CODE_ENTRYPOINT", None)
 sys.path.insert(0, ROOT)
 
 

@@ -3,6 +3,9 @@
 The dialog stays available in the terminal the whole time, and an answer given
 there wins. When no Kindle is watching, or when anything goes wrong, the hook
 ends without an opinion and the normal dialog is all there is.
+
+Runs without a terminal ("claude -p") are left alone: Claude Code denies there
+whatever is not allowed beforehand, and waiting would only hold up the script.
 """
 import json
 import os
@@ -67,7 +70,8 @@ def to_decision(event, answer):
 def main():
     event = json.load(sys.stdin)
     tool = event.get("tool_name") or ""
-    if event.get("hook_event_name") != "PermissionRequest" or not tool or not os.path.exists(store.DB):
+    if event.get("hook_event_name") != "PermissionRequest" or not tool \
+            or not hook.has_terminal() or not os.path.exists(store.DB):
         return
     con = store.connect()
     if not kindle_watching(con):

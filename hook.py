@@ -137,10 +137,17 @@ def next_state(name, event, row, now):
     return None
 
 
+def has_terminal():
+    """False in runs like "claude -p", launched by scripts: they have no dialog to answer."""
+    return not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")
+
+
 def handle(event, now=None, pid=None):
     now = now or time.time()
     sid, name = event.get("session_id"), event.get("hook_event_name")
     if not sid or not name:
+        return
+    if name == "PermissionRequest" and not has_terminal():  # nobody is being asked
         return
     con = store.connect()
     try:

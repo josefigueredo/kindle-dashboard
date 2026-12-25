@@ -30,7 +30,7 @@ Es un proyecto independiente, sin relación con Anthropic ni con Amazon.
 
 Un pedido que nadie contesta en 3 minutos se convierte en un cartel que se lee de lejos.
 
-Siempre podés contestar en la terminal: vale la primera respuesta.
+Siempre podés contestar en la terminal: vale la primera respuesta. Las corridas sin terminal (`claude -p`) nunca preguntan en el Kindle.
 
 ## Requisitos
 

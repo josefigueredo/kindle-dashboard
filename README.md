@@ -30,7 +30,7 @@ This is an independent project. It is not affiliated with Anthropic or Amazon.
 
 A request that nobody answers for 3 minutes turns into a sign that can be read from across the room.
 
-You can always answer in the terminal instead: the first answer wins.
+You can always answer in the terminal instead: the first answer wins. Runs without a terminal (`claude -p`) never ask on the Kindle.
 
 ## Requirements
 
