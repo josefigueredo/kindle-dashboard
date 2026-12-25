@@ -114,6 +114,30 @@ El servidor reconoce el plan de cada cuenta y lo muestra al lado del nombre.
 
 Lo que informa la cuenta siempre vale más que esta tabla. El límite semanal propio de Fable aparece cuando empezás a usarlo, con los datos del último `/usage`.
 
+## Cómo funciona
+
+```
+Claude Code ── hooks, status line ──> SQLite ──> server.py ── imagen cifrada ───> Kindle
+     ^                                               ^                              │
+     ├── approve.py: permisos, preguntas ────────────┼─────── toques firmados ──────┘
+     └── term.py: respuestas, comandos (Rex) ────────┘
+```
+
+La Mac dibuja cada pantalla y el Kindle solo muestra una imagen, así que anda rápido en equipos viejos. El Kindle espera con un pedido abierto y se actualiza solo cuando algo cambia.
+
+| Archivo | Función |
+|---|---|
+| `hook.py` | Registra el estado de cada sesión. Nunca imprime ni frena a Claude |
+| `approve.py` | Ofrece los pedidos en el Kindle y espera la respuesta |
+| `status.py` | Guarda el modelo, el contexto y los límites que recibe la status line |
+| `store.py`, `sessions.py` | Base de datos, y todo lo que se lee de ella y de los archivos de Claude Code |
+| `board.py`, `screens.py`, `i18n.py` | Qué mostrar y qué hace cada toque, dibujo, textos |
+| `term.py` | Escribe en un panel de Rex |
+| `server.py`, `config.py` | HTTP y opciones |
+| `Dashboard.sh.template` | El programa del Kindle |
+
+Los permisos y las preguntas usan hooks documentados. Los nombres de las terminales, los datos de `/usage`, las respuestas y los comandos dependen de detalles no documentados de Claude Code y de Rex, así que una actualización puede romperlos.
+
 ## Problemas comunes
 
 | Problema | Qué revisar |
@@ -124,7 +148,15 @@ Lo que informa la cuenta siempre vale más que esta tabla. El límite semanal pr
 | La interfaz del Kindle no responde después de una falla | Esperá 10 segundos. Si sigue trabada, mantené apretado el botón de encendido para reiniciarlo |
 | No hay respuestas ni comandos | Que la terminal corra en Rex y no esté esperando una respuesta |
 
-El log está en `~/Library/Logs/kindle-dashboard.log`. Cómo funciona por dentro y cómo correr las pruebas está en el [README en inglés](README.md#how-it-works).
+El log está en `~/Library/Logs/kindle-dashboard.log`.
+
+## Desarrollo
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+.venv/bin/python docs/make_demo.py --images
+```
+Las pruebas usan una base de datos temporal, un Kindle simulado y un Rex falso: no tocan tus sesiones. El segundo comando rehace la demo y las imágenes de esta página, y necesita Google Chrome y `ffmpeg`.
 
 ## Desinstalar
 
