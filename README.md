@@ -40,6 +40,7 @@ You can always answer in the terminal instead: the first answer wins.
 
 **Kindle**
 - A jailbreak that can open `.sh` files from the library. Tested on a Paperwhite 3 with firmware 5.16.2.1.1. The layout is fixed at 1072 × 1448 pixels.
+- Not confirmed on a real Kindle yet, only in simulated tests: plans, PIN, reading a whole message, quick replies, the 3-minute sign, and leaving with the power button.
 - KOReader in `/mnt/us/koreader` (its LuaJIT reads the touch screen) and `fbink` in `/mnt/us/libkh/bin`.
 - The same network as the Mac.
 

@@ -40,6 +40,7 @@ Siempre podés contestar en la terminal: vale la primera respuesta.
 
 **Kindle**
 - Un jailbreak que permita abrir archivos `.sh` desde la biblioteca. Probado en un Paperwhite 3 con firmware 5.16.2.1.1. El diseño está fijado en 1072 × 1448 píxeles.
+- Todavía sin confirmar en un Kindle real, solo en pruebas simuladas: planes, PIN, lectura de un mensaje completo, respuestas rápidas, cartel de los 3 minutos y salir con el botón de encendido.
 - KOReader en `/mnt/us/koreader` (su LuaJIT lee la pantalla táctil) y `fbink` en `/mnt/us/libkh/bin`.
 - La misma red que la Mac.
 
