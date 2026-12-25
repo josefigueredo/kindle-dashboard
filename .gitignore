@@ -1,0 +1,10 @@
+# Secrets and personal data: never commit these
+config.json
+Dashboard.sh
+data/
+backup/
+
+.venv/
+__pycache__/
+.DS_Store
+*.log

@@ -1,0 +1,10 @@
+{
+  "port": 8765,
+  "token": "",
+  "key": "",
+  "lang": "auto",
+  "commands": true,
+  "accounts": [
+    { "dir": "~/.claude", "name": "personal" }
+  ]
+}

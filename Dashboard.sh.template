@@ -1,0 +1,244 @@
+#!/bin/sh
+# Name: Dashboard
+# Author: josefigueredo
+# DontUseFBInk
+
+# Shows the dashboard and sends the taps back to the server. Leave with its button or the power button.
+# The generated file holds the access keys: do not share it.
+#
+# The KD_* variables only exist to run it on a computer during the tests.
+BASE="http://@IP@:@PORT@"
+TOKEN="@TOKEN@"
+KEY="@KEY@"
+T="${KD_TMP:-/tmp/kdash}"
+FB="${KD_FBINK:-/mnt/us/libkh/bin/fbink}"
+KO="${KD_KO:-/mnt/us/koreader}"
+KD_LOCALE="${KD_LOCALE:-/var/local/system/locale}"
+PIDF="$T/pid"
+umask 077
+mkdir -p "$T"
+
+if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+  kill "$(cat "$PIDF")"
+  exit 0
+fi
+printf '%s\n' "$KEY" > "$T/key"
+
+cat > "$T/touch.lua" <<'LUA'
+-- Grabs the touch screen and writes each tap as "x0,y0,x1,y1 time" to the file arg[2].
+-- It exits, releasing the screen, when the process that started it dies.
+local ffi, bit = require("ffi"), require("bit")
+ffi.cdef[[
+struct kd_event { long sec; long usec; uint16_t type; uint16_t code; int32_t value; };
+struct kd_pollfd { int fd; short events; short revents; };
+int open(const char *, int, ...);
+long read(int, void *, size_t);
+int ioctl(int, unsigned long, ...);
+int poll(struct kd_pollfd *, unsigned long, int);
+int getppid(void);
+]]
+local dev, out, test = arg[1], arg[2], arg[3] == "test"
+local fd = ffi.C.open(dev, 0)
+if fd < 0 then os.exit(2) end
+-- EVIOCGRAB: the home screen underneath must not get the taps.
+if not test and ffi.C.ioctl(fd, 0x40044590, ffi.cast("int", 1)) ~= 0 then os.exit(3) end
+local ready = io.open(out .. ".ready", "w"); ready:close()
+local ev, size = ffi.new("struct kd_event[1]"), ffi.sizeof("struct kd_event")
+local pfd = ffi.new("struct kd_pollfd[1]", {{fd, 1, 0}})
+local parent = ffi.C.getppid()
+local slot, x, y, down, up, start, multi = 0
+while true do
+  local n = ffi.C.poll(pfd, 1, 1000)
+  if ffi.C.getppid() ~= parent then os.exit(0) end
+  if n > 0 then
+    if ffi.C.read(fd, ev, size) ~= size then os.exit(0) end
+    local t, c, v = ev[0].type, ev[0].code, ev[0].value
+    if t == 3 then  -- EV_ABS: 47 slot, 53 x, 54 y, 57 tracking id (-1 when the finger lifts)
+      if c == 47 then slot = v; if v > 0 then multi = true end
+      elseif slot == 0 and c == 53 then x = v
+      elseif slot == 0 and c == 54 then y = v
+      elseif slot == 0 and c == 57 then
+        if v >= 0 then down, start = true, nil else up = true end
+      end
+    elseif t == 0 and c == 0 then  -- SYN_REPORT: the event is complete
+      if down and not start and x and y then start = { x = x, y = y, at = os.time() } end
+      if up then
+        if start and not multi then
+          local f = io.open(out .. ".new", "w")
+          f:write(string.format("%d,%d,%d,%d %d\n", start.x, start.y, x, y, start.at)); f:close()
+          os.rename(out .. ".new", out)
+        end
+        down, up, start, multi = false, false, nil, false
+      end
+    end
+  end
+end
+LUA
+
+# say SPANISH ENGLISH: the text in the language of the last screen.
+say() { if [ "$LNG" = en ]; then echo "$2"; else echo "$1"; fi; }
+nap() { usleep 300000 2>/dev/null || sleep 1; }
+sha() { openssl dgst -sha256 "$1" 2>/dev/null | sed 's/.*= *//'; }
+awake() { [ "$(lipc-get-prop com.lab126.powerd state)" = active ]; }
+
+# draw [full]: a full refresh also clears the ghosts of earlier images.
+draw() {
+  [ -s "$T/cur.png" ] || return
+  if [ "$1" = full ]; then "$FB" -q -f -g file="$T/cur.png"; else "$FB" -q -g file="$T/cur.png"; fi ||
+    eips -g "$T/cur.png"
+}
+
+# The Kindle's own status bar would draw over the screen, and on this firmware turning it off
+# is not enough: its window manager has to be paused too, as KOReader does.
+system_bar() {
+  if [ "$1" = off ]; then
+    lipc-set-prop com.lab126.pillow disableEnablePillow disable
+    killall -STOP awesome
+  else
+    killall -CONT awesome
+    lipc-set-prop com.lab126.pillow disableEnablePillow enable
+  fi
+}
+
+# text LEFT TEXT: write on the top strip, without refreshing the screen yet.
+text() {
+  "$FB" -q -b -t "regular=$KO/fonts/noto/NotoSans-Bold.ttf,px=36,top=6,left=$1" "$2"
+}
+
+# box COLOR LEFT TOP WIDTH HEIGHT
+box() { "$FB" -q -b -B "$1" -k "top=$3,left=$2,width=$4,height=$5"; }
+
+# bar [force]: the time and the battery, drawn here so that they do not need a new image.
+# The time comes from the server (OFFSET), which knows the time zone.
+bar() {
+  now=$((($(date +%s) + OFFSET) % 86400 / 60))
+  level=$(lipc-get-prop com.lab126.powerd battLevel 2>/dev/null)
+  case "$level" in ''|*[!0-9]*) level="" ;; esac
+  [ "$1" != force ] && [ "$now $level" = "$BAR" ] && return
+  BAR="$now $level"
+  box WHITE 0 0 1072 56
+  [ -n "$OFFSET" ] && text 48 "$(printf '%02d:%02d' $((now / 60)) $((now % 60)))"
+  if [ -n "$level" ]; then
+    text 842 "$level%"
+    box BLACK 944 14 74 32
+    box BLACK 1018 23 6 14
+    box WHITE 948 18 66 24
+    [ "$level" -gt 0 ] && box BLACK 951 21 $(((60 * level + 99) / 100)) 18
+  fi
+  "$FB" -q -s top=0,left=0,width=1072,height=56
+}
+
+# finish [home]: give the screen back, and go to the home screen when asked to.
+finish() {
+  trap '' TERM INT HUP
+  system_bar on
+  [ -n "$CURL" ] && kill "$CURL" 2>/dev/null
+  [ -n "$TOUCH" ] && kill "$TOUCH" 2>/dev/null
+  lipc-set-prop com.lab126.powerd preventScreenSaver 0
+  rm -rf "$T"
+  # Only now: the interface does not answer while its window manager is paused.
+  [ "$1" = home ] && lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home
+  xrefresh -d :0.0
+  exit 0
+}
+
+# Send a pending tap, signed over the hash of the image that was on screen.
+tapped() {
+  [ -f "$T/tap" ] || return
+  read -r act at < "$T/tap"
+  rm -f "$T/tap"
+  # On a request, ignore taps made while the image was still changing.
+  if [ "$VIEW" = ask ] || [ "$VIEW" = form ]; then [ "$at" -gt "$DRAWN" ] || return; fi
+  [ "$VIEW" = sent ] && return
+  sig=$(printf '%s' "$act|$SEEN" | openssl dgst -sha256 -hmac "$KEY" | sed 's/.*= *//')
+  code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -d "sha=$SEEN&at=$act&sig=$sig" "$BASE/v2/answer")
+  case "$code" in
+    200) [ "$VIEW" = ask ] && "$FB" -q -m -y -1 "$(say Enviado Sent)"; VIEW=sent ;;
+    204) ;;   # not on a button
+    205) finish home ;;
+    409) [ "$VIEW" = ask ] && "$FB" -q -m -y -1 "$(say "Ese pedido ya no esta" "That request is gone")" ;;
+    *) "$FB" -q -h -m -y -1 "$(say "No se pudo enviar" "Could not send") ($code)" ;;
+  esac
+}
+
+# Decrypt and display the image that has just arrived.
+show() {
+  openssl enc -d -aes-256-cbc -md sha256 -pass "file:$T/key" -in "$T/new" -out "$T/new.png" 2>/dev/null || return 1
+  tapped   # a tap on the image that is about to be replaced still counts
+  mv "$T/new.png" "$T/cur.png"
+  SEEN=$(sha "$T/cur.png")
+  old=$LAST
+  VIEW=dash
+  grep -qi '^X-View: *ask' "$T/head" && VIEW=ask
+  grep -qi '^X-View: *detail' "$T/head" && VIEW=detail
+  grep -qi '^X-View: *form' "$T/head" && VIEW=form
+  if grep -qi '^X-Lang: *en' "$T/head"; then LNG=en; else LNG=es; fi
+  # Full refresh when the kind of screen changes, or every 8 images.
+  if [ "$VIEW" != "$old" ] || [ $((N % 8)) -eq 0 ]; then draw full; else draw; fi
+  N=$((N + 1)) LAST=$VIEW
+  DRAWN=$(date +%s)
+  rm -f "$T/tap"   # made while the image was changing: it could land on another button
+  bar force
+}
+
+run() {
+  trap finish TERM INT HUP
+  sleep "${KD_WAIT:-3}"   # let the launcher finish redrawing the home screen
+  lipc-set-prop com.lab126.powerd preventScreenSaver 1
+  system_bar off
+  # If this program dies without cleaning up, give the Kindle its interface back.
+  me=$(sh -c 'echo $PPID')
+  : > "$T/running.$me"
+  ( trap - TERM INT HUP; while kill -0 "$me" 2>/dev/null; do sleep 5; done; [ -f "$T/running.$me" ] && system_bar on ) &
+  # The power button, announced by the system. The state read by awake() is the second way to notice.
+  ( trap - TERM INT HUP
+    lipc-wait-event com.lab126.powerd goingToScreenSaver && [ -f "$T/running.$me" ] && kill "$me" ) &
+  # The language of the Kindle, such as en_US.
+  LOCALE=$( { cat "$KD_LOCALE" 2>/dev/null; echo "$LC_ALL $LANG"; } | grep -o '[a-z][a-z]_[A-Z][A-Z]' | head -n 1)
+  LOCALE=${LOCALE:-none}
+  case "$LOCALE" in es*) LNG=es ;; *) LNG=en ;; esac
+  "$FB" -q -c -m -y 10 "$(say "Conectando..." "Connecting...")"
+  N=0 fails=0 SEEN="" VIEW="" LAST="" DRAWN=0 touch=0 OFFSET="" BAR="" ticks=0
+  if [ -n "$KD_TOUCH" ]; then
+    $KD_TOUCH "$T/touch.lua" "$T/tap" &
+  else
+    ( cd "$KO" && LD_LIBRARY_PATH="$KO/libs" exec ./luajit "$T/touch.lua" /dev/input/event1 "$T/tap" ) &
+  fi
+  TOUCH=$!
+  nap; nap; nap; nap
+  while awake; do
+    touch=0
+    [ -f "$T/tap.ready" ] && kill -0 "$TOUCH" 2>/dev/null && touch=1
+    rm -f "$T/new" "$T/code" "$T/head"
+    curl -s -m 65 --connect-timeout 10 -D "$T/head" -o "$T/new" -w '%{http_code}' \
+      "$BASE/v2/panel?token=$TOKEN&touch=$touch&seen=$SEEN&lang=$LOCALE" > "$T/code" 2>/dev/null &
+    CURL=$!
+    while kill -0 "$CURL" 2>/dev/null; do
+      nap
+      awake || finish
+      tapped
+      ticks=$((ticks + 1))
+      [ -n "$OFFSET" ] && [ $((ticks % 10)) -eq 0 ] && bar
+    done
+    CURL=""
+    code=$(cat "$T/code" 2>/dev/null)
+    day=$(sed -n 's/^X-Day: *\([0-9][0-9]*\).*/\1/p' "$T/head" 2>/dev/null)
+    [ -n "$day" ] && OFFSET=$(((day - $(date +%s) % 86400 + 86400) % 86400))
+    if [ "$code" = 200 ] && show; then
+      fails=0
+    elif [ "$code" = 304 ]; then
+      VIEW=$LAST
+      if [ "$fails" -ge 3 ]; then draw full; else draw; fi
+      bar force
+      fails=0
+    else
+      fails=$((fails + 1))
+      [ "$fails" -eq 3 ] && "$FB" -q -h -m -y -1 "$(say "Sin conexion con el servidor" "No connection to the server")"
+      for _ in 1 2 3 4 5; do awake || finish; sleep 1; done   # leaving has to work without the server too
+    fi
+  done
+  finish
+}
+
+run </dev/null >/dev/null 2>&1 &
+echo $! > "$PIDF"

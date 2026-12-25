@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kindle dashboard for Claude Code: demo</title>
+<style>
+  :root { --desk: #e4e6e1; --ink: #1c211d; --soft: #59625b; --line: #b9beb7; --screen: #17201c; --go: #1f6b4a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--desk); color: var(--ink); font: 16px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1160px; margin: 0 auto; padding: 24px 16px 40px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; }
+  header p { margin: 0; color: var(--soft); flex: 1 1 340px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  nav button, #lang { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
+  nav button[aria-current=true] { background: var(--ink); color: var(--desk); border-color: var(--ink); }
+  :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 500px); gap: 28px; align-items: start; }
+  .terminal { background: var(--screen); color: #d9e2dc; border-radius: 10px; min-height: 420px; padding: 0 20px 20px;
+    font: 14px/1.6 Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  .terminal h2 { font: 13px/1 -apple-system, sans-serif; color: #93a199; margin: 0 -20px 18px; padding: 13px 20px; border-bottom: 1px solid #2d3a34; }
+  .terminal div { white-space: pre-wrap; margin-bottom: 14px; }
+  .prompt::before { content: "❯ "; color: #7fc6a4; }
+  .prompt { background: #22302a; margin-inline: -8px; padding: 4px 8px; }
+  .tool::before, .claude::before { content: "⏺ "; color: #7fc6a4; }
+  .dialog { border: 1px solid #7fc6a4; border-radius: 6px; padding: 10px 14px; }
+  .suggestion { color: #85938b; border-block: 1px solid #3a4841; padding: 6px 0; }
+  .suggestion::before { content: "❯ "; }
+  .device { background: #262826; border-radius: 26px; padding: 34px 34px 62px; }
+  .panel { position: relative; aspect-ratio: 1072 / 1448; background: #f3f2ec; overflow: hidden; }
+  .panel img { width: 100%; height: 100%; display: block; mix-blend-mode: multiply; }
+  .panel.flash img { animation: flash .28s steps(2); }
+  @keyframes flash { 0% { filter: invert(1); } 100% { filter: none; } }
+  .panel button { position: absolute; background: none; border: 0; padding: 0; border-radius: 6px; }
+  @media (hover: hover) { .panel button:hover { background: rgb(31 107 74 / .13); } }
+  .dot { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgb(31 107 74 / .45); border: 2px solid var(--go); }
+  footer { color: var(--soft); font-size: 14px; margin-top: 24px; }
+  .still main, .frame main { padding: 20px; max-width: none; }
+  .still header, .still nav, .still footer, .still .terminal, .frame header, .frame nav, .frame footer { display: none; }
+  .still .stage { display: block; }
+  @media (max-width: 860px) { body:not(.frame) .stage { grid-template-columns: 1fr; } body:not(.frame) .device { order: -1; padding: 20px 20px 40px; } .terminal { min-height: 0; } }
+  @media (prefers-reduced-motion: reduce) { .panel.flash img { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 data-t="title"></h1><p data-t="intro"></p><button id="lang"></button></header>
+  <nav id="steps"></nav>
+  <div class="stage">
+    <section class="terminal"><h2 data-t="terminal"></h2><div id="lines" style="margin:0"></div></section>
+    <section class="device"><div class="panel" id="panel"><img id="image" alt=""></div></section>
+  </div>
+  <footer data-t="note"></footer>
+</main>
+<script>
+const SCENES = /*SCENES*/{};
+const TEXT = {
+  en: { title: "Claude Code on a Kindle", intro: "Tap the Kindle, or jump to a moment. The terminal reacts.", terminal: "shop — ~/code/online-shop",
+        note: "Simulation drawn by the project's own code, with invented data. Nothing here connects to anything.", other: "Español",
+        steps: { dash: "Overview", "plan-0": "Plan", ask: "Permission", "q-0--": "Questions", done: "Finished", detail: "Answer it", work: "Other account" } },
+  es: { title: "Claude Code en un Kindle", intro: "Tocá el Kindle o saltá a un momento. La terminal reacciona.", terminal: "shop — ~/code/online-shop",
+        note: "Simulación dibujada por el código del proyecto, con datos inventados. Nada de esto se conecta a ningún lado.", other: "English",
+        steps: { dash: "Panorama", "plan-0": "Plan", ask: "Permiso", "q-0--": "Preguntas", done: "Terminó", detail: "Contestarle", work: "Otra cuenta" } },
+};
+const $ = id => document.getElementById(id);
+const [, startLang, startScene, mode, spot] = location.hash.match(/^#(\w+)\/([\w-]+)(?:\/(\w+))?(?:\/([\d,]*))?$/) || [];
+let lang = TEXT[startLang] ? startLang : (navigator.language.startsWith("es") ? "es" : "en");
+let current = SCENES[lang][startScene] ? startScene : "dash";
+if (mode) document.body.classList.add(mode);
+
+function show(name, flash = true) {
+  current = name;
+  const scene = SCENES[lang][name], panel = $("panel");
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(e => e.textContent = TEXT[lang][e.dataset.t]);
+  $("lang").textContent = TEXT[lang].other;
+  $("image").src = "data:image/png;base64," + scene.png;
+  $("lines").replaceChildren(...scene.terminal.map(([kind, text]) => {
+    const line = document.createElement("div");
+    line.className = kind; line.textContent = text;
+    return line;
+  }));
+  panel.querySelectorAll("button, .dot").forEach(e => e.remove());
+  for (const [x0, y0, x1, y1, action, next] of scene.spots) {
+    const button = document.createElement("button");
+    button.setAttribute("aria-label", action);
+    button.style.cssText = `left:${x0 / 10.72}%;top:${y0 / 14.48}%;width:${(x1 - x0) / 10.72}%;height:${(y1 - y0) / 14.48}%`;
+    button.onclick = () => show(next);
+    panel.append(button);
+  }
+  $("steps").replaceChildren(...Object.entries(TEXT[lang].steps).map(([id, text]) => {
+    const step = document.createElement("button");
+    step.textContent = text;
+    step.setAttribute("aria-current", id === name);
+    step.onclick = () => show(id);
+    return step;
+  }));
+  if (flash && !mode) {
+    panel.classList.remove("flash");
+    void panel.offsetWidth;  // restarts the animation
+    panel.classList.add("flash");
+  }
+}
+$("lang").onclick = () => { lang = lang === "en" ? "es" : "en"; show(current, false); };
+show(current, false);
+if (spot) {
+  const [x, y] = spot.split(","), dot = document.createElement("span");
+  dot.className = "dot";
+  dot.style.cssText = `left:${x / 10.72}%;top:${y / 14.48}%`;
+  $("panel").append(dot);
+}
+</script>
+</body>
+</html>
